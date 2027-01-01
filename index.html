@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16243a">
+  <meta name="color-scheme" content="light">
+  <title>Fotocopy Simulator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<!--
+  data-phase : pagi | siang | sore | malam   (diatur oleh game, dipakai CSS untuk warna kaca)
+  data-rain  : "true" | "false"
+  data-rails : "open" | "closed"             (rail ikon kiri/kanan)
+-->
+<body data-phase="pagi" data-rain="false" data-rails="open">
+
+  <noscript>
+    <p style="padding:24px;font-family:system-ui,sans-serif">
+      Fotocopy Simulator butuh JavaScript. Aktifkan JavaScript di browser lalu muat ulang halaman.
+    </p>
+  </noscript>
+
+  <main id="app">
+
+    <!-- ============ DUNIA 2.5D (kanvas penuh layar) ============ -->
+    <canvas id="world" aria-label="Peta kawasan kampus dan kios fotokopi"></canvas>
+
+    <!-- Lapisan label distrik & pil melayang yang bisa diketuk (diposisikan oleh world.js) -->
+    <div id="overlay">
+      <div id="districtLabels" aria-hidden="true"></div>
+      <div id="floaters"></div>
+    </div>
+
+    <!-- ============ HUD ATAS ============ -->
+    <header id="topbar">
+
+      <!-- Kartu dashboard utama -->
+      <section id="dashboard" class="glass" aria-label="Ringkasan kios">
+        <div class="dash-head">
+          <button id="shopBadge" class="shop-badge" type="button" data-sheet="juragan" aria-label="Profil dan gelar">
+            <span class="shop-name" id="shopName">FOTOCOPY JAYA</span>
+            <span class="shop-level">
+              LV <b id="levelNum">1</b>
+              <span class="shop-rank" id="rankTitle">Magang Kertas</span>
+            </span>
+            <span class="xp-track" role="progressbar" aria-label="XP" aria-valuemin="0" aria-valuemax="100" id="xpTrack">
+              <i id="xpFill"></i>
+            </span>
+          </button>
+
+          <div class="dash-time">
+            <div class="dash-date" id="dateLabel">Bulan 1, Hari 1</div>
+            <div class="dash-clock">
+              <i class="day-ring" id="dayRing" aria-hidden="true"></i>
+              <span class="clock" id="clockLabel">07.00</span>
+              <span class="rating" title="Reputasi">⭐ <b id="ratingNum">50</b></span>
+            </div>
+          </div>
+
+          <button id="bellBtn" class="icon-btn bell" type="button" data-sheet="pesan" aria-label="Notifikasi">
+            <span aria-hidden="true">🔔</span>
+            <span class="badge" id="bellBadge" hidden>0</span>
+          </button>
+        </div>
+
+        <dl class="metrics">
+          <div class="metric" data-metric="kas">
+            <dt><span aria-hidden="true">💰</span> Kas</dt>
+            <dd id="mKas">Rp 0</dd>
+          </div>
+          <div class="metric" data-metric="kekayaan">
+            <dt><span aria-hidden="true">🏦</span> Kekayaan</dt>
+            <dd id="mKekayaan">Rp 0</dd>
+          </div>
+          <div class="metric metric-profit" data-metric="untung">
+            <dt><span aria-hidden="true">📈</span> Untung</dt>
+            <dd id="mUntung">Rp 0</dd>
+          </div>
+          <div class="metric" data-metric="tagihan">
+            <dt><span aria-hidden="true">🧾</span> Tagihan</dt>
+            <dd id="mTagihan">Rp 0</dd>
+          </div>
+          <div class="metric" data-metric="pajak">
+            <dt><span aria-hidden="true">🏛️</span> Pajak</dt>
+            <dd id="mPajak">Rp 0</dd>
+          </div>
+        </dl>
+
+        <i class="day-progress" id="dayProgress" aria-hidden="true"></i>
+      </section>
+
+      <!-- Pil status & event di bawah kartu -->
+      <div id="statusPills" aria-label="Status dan event">
+        <button class="pill glass" type="button" id="pillTips" data-sheet="misi">
+          <span aria-hidden="true">💡</span> Tips (<b id="tipsDone">0</b>/<b id="tipsTotal">1</b>)
+        </button>
+        <button class="pill glass" type="button" id="pillStaff" data-sheet="upgrade">
+          <span aria-hidden="true">🧑‍🔧</span> <b id="staffCount">0</b>/<b id="staffMax">3</b>
+        </button>
+        <button class="pill pill-event" type="button" id="pillEvent" data-sheet="pesan" hidden>
+          <span aria-hidden="true">🔥</span>
+          <span class="pill-text"><span id="eventTitle">Bonus 2× musim skripsi</span><b id="eventTimer">00:00</b></span>
+        </button>
+        <button class="pill glass" type="button" id="pillPhase" data-sheet="keuangan">
+          <span id="phaseIcon" aria-hidden="true">🌅</span> <span id="phaseLabel">Pagi</span>
+        </button>
+      </div>
+
+      <!-- Spanduk kabar singkat (bisa ditutup) -->
+      <div id="notice" class="glass" data-open="false" role="status">
+        <span class="notice-ico" id="noticeIcon" aria-hidden="true">📣</span>
+        <span class="notice-text" id="noticeText"></span>
+        <button class="icon-btn" type="button" id="noticeClose" aria-label="Tutup kabar">✕</button>
+      </div>
+    </header>
+
+    <!-- ============ RAIL IKON KIRI ============ -->
+    <nav id="railLeft" class="rail" aria-label="Menu samping kiri">
+      <button class="rail-toggle glass" type="button" data-action="toggle-rails" aria-label="Ciutkan atau buka rail" aria-expanded="true">
+        <span aria-hidden="true">‹</span>
+      </button>
+      <div class="rail-items">
+        <button class="rail-btn" type="button" data-sheet="misi" aria-label="Misi">
+          <span class="rail-ico" aria-hidden="true">🎯</span><span class="rail-label">Misi</span>
+          <span class="badge" data-badge="misi" hidden>0</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="toko" aria-label="Toko bahan">
+          <span class="rail-ico" aria-hidden="true">🛒</span><span class="rail-label">Toko</span>
+          <span class="badge" data-badge="toko" hidden>0</span>
+        </button>
+        <button class="rail-btn rail-gold" type="button" data-sheet="juragan" aria-label="Juragan: gelar dan profil">
+          <span class="rail-ico" aria-hidden="true">👑</span><span class="rail-label">Juragan</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="peta" aria-label="Peta cabang">
+          <span class="rail-ico" aria-hidden="true">🗺️</span><span class="rail-label">Peta</span>
+          <span class="tag" data-badge="peta" hidden>BARU</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="menu" aria-label="Menu dan setelan">
+          <span class="rail-ico" aria-hidden="true">☰</span><span class="rail-label">Menu</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ============ RAIL IKON KANAN ============ -->
+    <nav id="railRight" class="rail" aria-label="Menu samping kanan">
+      <button class="rail-toggle glass" type="button" data-action="toggle-rails" aria-label="Ciutkan atau buka rail" aria-expanded="true">
+        <span aria-hidden="true">›</span>
+      </button>
+      <div class="rail-items">
+        <button class="rail-btn rail-collect" type="button" data-action="collect-all" aria-label="Ambil semua bayaran">
+          <span class="rail-ico" aria-hidden="true">💰</span>
+          <span class="rail-value" id="collectValue">Rp 0</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="kerja" aria-label="Kerja: antrean pekerjaan">
+          <span class="rail-ico" aria-hidden="true">💼</span><span class="rail-label">Kerja</span>
+          <span class="badge badge-bolt" data-badge="kerja" hidden>⚡</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="pesan" aria-label="Pesan">
+          <span class="rail-ico" aria-hidden="true">💬</span><span class="rail-label">Pesan</span>
+          <span class="badge" data-badge="pesan" hidden>0</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="stok" aria-label="Stok kertas dan toner">
+          <span class="rail-ico" aria-hidden="true">📦</span><span class="rail-label">Stok</span>
+          <span class="badge" data-badge="stok" hidden>0</span>
+        </button>
+        <button class="rail-btn" type="button" data-sheet="pinjaman" aria-label="Pinjaman kampus">
+          <span class="rail-ico" aria-hidden="true">💳</span><span class="rail-label">Pinjaman</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Kontrol kamera & kecepatan -->
+    <div id="viewControls">
+      <button id="camBtn" class="glass" type="button" data-action="reset-camera">⌖ Reset Kamera</button>
+      <div id="zoomCtl" class="glass" role="group" aria-label="Zoom">
+        <button type="button" data-action="zoom-in" aria-label="Perbesar">＋</button>
+        <button type="button" data-action="zoom-out" aria-label="Perkecil">－</button>
+      </div>
+      <div id="speedCtl" class="glass" role="group" aria-label="Kecepatan permainan">
+        <button type="button" data-speed="0" aria-label="Jeda">⏸</button>
+        <button type="button" data-speed="1">1x</button>
+        <button type="button" data-speed="2">2x</button>
+      </div>
+    </div>
+
+    <!-- Petunjuk awal 3 langkah -->
+    <div id="hint" class="glass" data-open="false" role="status">
+      <span class="hint-text" id="hintText"></span>
+      <button class="btn btn-ghost" type="button" data-action="skip-hint">Lewati</button>
+    </div>
+
+    <!-- ============ DOCK BAWAH ============ -->
+    <nav id="dock" class="glass" aria-label="Navigasi utama">
+      <button type="button" data-action="focus-kios" class="dock-btn" aria-label="Kios">
+        <span class="dock-ico" aria-hidden="true">🏠</span><span>Kios</span>
+      </button>
+      <button type="button" data-sheet="pelanggan" class="dock-btn" aria-label="Pelanggan">
+        <span class="dock-ico" aria-hidden="true">🧑‍🎓</span><span>Pelanggan</span>
+        <span class="badge" data-badge="pelanggan" hidden>0</span>
+      </button>
+      <button type="button" data-sheet="peringkat" class="dock-btn dock-main" aria-label="Peringkat">
+        <span class="dock-ico" aria-hidden="true">🏆</span><span>Peringkat</span>
+      </button>
+      <button type="button" data-sheet="upgrade" class="dock-btn" aria-label="Upgrade mesin dan staf">
+        <span class="dock-ico" aria-hidden="true">🔧</span><span>Upgrade</span>
+      </button>
+      <button type="button" data-sheet="keuangan" class="dock-btn" aria-label="Keuangan">
+        <span class="dock-ico" aria-hidden="true">💵</span><span>Keuangan</span>
+      </button>
+    </nav>
+
+    <!-- ============ LAPISAN PANEL ============ -->
+    <div id="backdrop" data-open="false"></div>
+
+    <!-- Panel samping (desktop) / bottom sheet (mobile) -->
+    <aside id="sheet" class="glass" data-open="false" role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
+      <header class="sheet-head">
+        <h2 id="sheetTitle">Panel</h2>
+        <button class="icon-btn" type="button" data-action="close-sheet" aria-label="Tutup panel">✕</button>
+      </header>
+      <div id="sheetTabs" class="tabs" role="tablist" hidden></div>
+      <div id="sheetBody" class="sheet-body"></div>
+    </aside>
+
+    <!-- Meja kerja interaktif: nampan, editor file, jilid, kasir -->
+    <section id="bench" class="glass" data-open="false" role="dialog" aria-modal="true" aria-labelledby="benchTitle">
+      <header class="bench-head">
+        <div class="bench-title">
+          <h2 id="benchTitle">Meja Kerja</h2>
+          <p id="benchOrder" class="bench-order"></p>
+        </div>
+        <button class="icon-btn" type="button" data-action="bench-pause" aria-label="Tunda pekerjaan">✕</button>
+      </header>
+      <ol id="benchSteps" class="steps" aria-label="Langkah pengerjaan"></ol>
+      <div id="benchStage" class="bench-stage"></div>
+      <footer class="bench-foot">
+        <p id="benchHint" class="bench-hint" role="status"></p>
+        <div class="bench-actions">
+          <button class="btn btn-ghost" type="button" id="benchBack" data-action="bench-back">Kembali</button>
+          <button class="btn" type="button" id="benchNext" data-action="bench-next">Lanjut</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Modal umum: menu awal, rekap harian, konfirmasi, pendapatan offline -->
+    <div id="modal" class="glass" data-open="false" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle" class="modal-title"></h2>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalActions" class="modal-actions"></div>
+    </div>
+
+    <!-- Tooltip kecil untuk pil di dunia -->
+    <div id="popover" class="glass" data-open="false" role="tooltip"></div>
+
+    <!-- Tumpukan toast -->
+    <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- Layar muat awal -->
+    <div id="boot" data-open="true">
+      <div class="boot-card glass">
+        <span class="boot-ico" aria-hidden="true">🖨️</span>
+        <p>Menyalakan mesin fotokopi…</p>
+      </div>
+    </div>
+
+  </main>
+
+  <!--
+    Urutan skrip klasik (tanpa type="module" supaya aman dibuka lewat file://).
+    Semua memakai defer sehingga dieksekusi berurutan setelah DOM siap.
+  -->
+  <script src="config.js" defer></script>
+  <script src="sim.js" defer></script>
+  <script src="world.js" defer></script>
+  <script src="workbench.js" defer></script>
+  <script src="ui.js" defer></script>
+  <script src="game.js" defer></script>
+</body>
+</html>
